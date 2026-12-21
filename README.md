@@ -1,7 +1,7 @@
 # Shore Guard
 
 Shore Guard provides a standalone repository-health CLI and a Claude Code plugin.
-This artifact was built from monorepo commit `eac3273f2dc1d4521dbfc88c5b1b3bd60c9df5e2` (version `0.13.0`).
+This artifact was built from monorepo commit `408d136bec7b84e97f026f9462b58153db424588` (version `0.14.0`).
 
 ## Getting started
 
@@ -18,7 +18,7 @@ signed in) or the current branch.
 Requires Node.js 22 or newer. Add this repository as a marketplace and install the plugin:
 
 ```sh
-claude plugin marketplace add dcassil/shore-guard-plugin
+claude plugin marketplace add shoreworks-ai/shore-guard-plugin
 claude plugin install shore-guard@shore-guard
 ```
 
@@ -66,7 +66,7 @@ credential without printing it.
 For terminals and CI, install from GitHub or run the CLI directly:
 
 ```sh
-npm install -g github:dcassil/shore-guard-plugin   # or: npx github:dcassil/shore-guard-plugin status --json
+npm install -g github:shoreworks-ai/shore-guard-plugin   # or: npx github:shoreworks-ai/shore-guard-plugin status --json
 ```
 
 The same CLI is published to npm: `npm install -g shore-guard`.
@@ -104,11 +104,15 @@ and writes the full receipt to disk.
 Run `shore-guard verify --json` once in the foreground and wait for the final result.
 `verify --json` prints a summary with the candidate SHA and the path and SHA-256 of the full receipt. Use `verify --json --full-receipt` for the schema-v1 receipt on stdout.
 
-The bundled completion-contract skill permits an agent to claim completion only when
-verify exits 0 and `data.headSha` exactly matches current HEAD. Exit 1
-means findings; 2 means configuration or internal error; 3 authentication error; 4
-remote unavailable; 5 quota exceeded; and 7 unsafe git state. None of the nonzero
-outcomes permits completion.
+The bundled completion-contract skill permits an agent to claim completion when
+verify exits 0 and `data.headSha` exactly matches current HEAD, or when verify exits 4
+with the warning below. Exit 1 means findings; 2 means configuration or internal error;
+3 authentication error; 5 quota exceeded; and 7 unsafe git state. These outcomes do not
+permit completion.
+
+Exit 4 (health check unavailable): finish the work, but open your final message to the user with the warning line from verify (`data.userWarning`). Do not retry verify in a loop.
+Verify prints `Shore health check did not run: <reason>. Health changes in this work are unchecked.`
+in human output and `data.userWarning`, using the health gate's reason from the receipt.
 
 ## Distribution model
 

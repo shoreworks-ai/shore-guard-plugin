@@ -7,8 +7,9 @@ Commit and push the branch to GitHub before running this command. Ask before pus
 Work on a branch other than the protected branch.
 
 Invoke the completion-contract skill (`shore-guard:completion-contract`). Run `shore-guard verify --json` once in the foreground and wait for the final result. Compare `data.headSha` with `git rev-parse HEAD`.
+Exit 4 (health check unavailable): finish the work, but open your final message to the user with the warning line from verify (`data.userWarning`). Do not retry verify in a loop.
 If required data is not exposed, extend the CLI rather than bypassing it.
-If `shore-guard` is not on PATH, run `node "${CLAUDE_PLUGIN_ROOT}/bin/shore-guard"` with the same arguments, or install it with `npm install -g github:dcassil/shore-guard-plugin`.
+If `shore-guard` is not on PATH, run `node "${CLAUDE_PLUGIN_ROOT}/bin/shore-guard"` with the same arguments, or install it with `npm install -g github:shoreworks-ai/shore-guard-plugin`.
 
 `verify --json` prints a summary with the candidate SHA and the path and SHA-256 of the full receipt. Use `verify --json --full-receipt` for the schema-v1 receipt on stdout.
 

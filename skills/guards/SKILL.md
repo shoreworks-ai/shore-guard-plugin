@@ -98,6 +98,14 @@ If `on-save` was accepted, apply installs the Claude Code project edit, after-co
 
 If you reduced a capped file, run `shore-guard guards tighten` before staging the final change. The default checks touched capped files. Use `shore-guard guards tighten --all` for whole-repository maintenance.
 
+The import-depth ratchet checks the longest local runtime import chain under `graph.root` against `graph.maxImportDepth` in `.shore/quality-caps.json`. Type-only imports and test files are excluded. It runs in the commit and verify gates, not edit checks. A longer chain, a raised ceiling, or removal of an existing graph section fails the check. Unresolved imports make the measurement unavailable; fix resolution before relying on the depth check.
+
+Accepting quality caps in a new setup records the current depth, with a minimum ceiling of 1. The default root is `src` under the codebase root when it exists, otherwise the codebase root. Setup skips the depth ceiling and explains why if measurement fails or imports are unresolved.
+
+For an existing setup without a graph section, run `shore-guard guards tighten --seed-depth` once from a clean working tree at HEAD. It refuses staged or unstaged source changes and untracked files in tracked source directories. Use `shore-guard guards tighten --seed-depth --root <dir>` to select another source directory. The seed refuses an existing graph section or unresolved imports. Review and commit the generated graph section. After shortening import chains, run `shore-guard guards tighten` before staging the final change to lower the depth ceiling; tighten never raises it.
+
+Keep import chains short: when splitting a file, make the new files siblings that the original file imports, not a chain where each new file imports the next; put shared types in leaf files that import nothing local.
+
 Prove the setup with a temporary forbidden import written once as a relative import and once through an alias when aliases exist. Confirm both spellings report the same rule, then remove the temporary change. Resolve setup diagnostics and unknown imports before generating the baseline. In a monorepo, type checking uses the root `tsconfig.json`.
 
 ## 6. Agent instructions

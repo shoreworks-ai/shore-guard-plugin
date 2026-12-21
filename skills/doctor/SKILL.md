@@ -3,7 +3,7 @@ name: doctor
 description: Diagnose setup through the Shore Guard CLI.
 ---
 Run `shore-guard doctor --json`. Read the CommandResult envelope and apply the `completion-contract` skill (`shore-guard:completion-contract`) exit-code table. If required data is not exposed, extend the CLI rather than bypassing it.
-If `shore-guard` is not on PATH, run `node "${CLAUDE_PLUGIN_ROOT}/bin/shore-guard"` with the same arguments, or install it with `npm install -g github:dcassil/shore-guard-plugin`.
+If `shore-guard` is not on PATH, run `node "${CLAUDE_PLUGIN_ROOT}/bin/shore-guard"` with the same arguments, or install it with `npm install -g github:shoreworks-ai/shore-guard-plugin`.
 
 Report the selected Git remote and base branch and why each was selected. When the command asks for a remote (exit 6), ask the user which remote carries the base. A saved Shore Sight connection ID identifies the repository in Shore Sight independently of the Git remote.
 

@@ -1,6 +1,6 @@
 {
   "name": "shore-guard",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "CLI-only Shore Guard workflows for coding agents",
   "type": "module",
   "bin": {
@@ -12,7 +12,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dcassil/shore-guard-plugin.git"
+    "url": "git+https://github.com/shoreworks-ai/shore-guard-plugin.git"
   },
   "files": [
     "bin",
