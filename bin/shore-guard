@@ -53,7 +53,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_SHORE_GUARD_BUILD_default;
 var init_define_SHORE_GUARD_BUILD = __esm({
   "<define:__SHORE_GUARD_BUILD__>"() {
-    define_SHORE_GUARD_BUILD_default = { sha: "1e6081b170f2f4515e603456daddcaac92dab8e0", version: "0.14.2" };
+    define_SHORE_GUARD_BUILD_default = { sha: "5bcb1c3a508ff1190bb94b52366de59b23e12c3c", version: "0.14.3" };
   }
 });
 
@@ -31181,6 +31181,23 @@ init_define_SHORE_GUARD_BUILD();
 // ../renderers/src/depcruise/writer.ts
 init_define_SHORE_GUARD_BUILD();
 
+// ../renderers/src/eslint/quality-caps-readers.ts
+init_define_SHORE_GUARD_BUILD();
+import { createHash as createHash7 } from "node:crypto";
+var RELEASED_QUALITY_CAPS_READER_HASHES = [
+  // 0.11.0 (7ddda28), 0.11.1 (d8e1fa3), 0.12.0 (f9e5b87),
+  // 0.12.1 (c1d66ee), 0.12.2 (3d2e939), 0.13.0 (3eb5c31).
+  "cf1eb500e379ec3b4fc7971260e2ff471e25aba0383be81c4113a8e2b28f907f",
+  // 0.14.0 (939d5b7).
+  "bf8aa7a2ff4a63970a172de53251fd80eb5831ea38d64a8f41f44eaf732bac8a",
+  // 0.14.1 (9ab303b), 0.14.2 (fd9e8c9).
+  "ed8f089c79dbedd970fb0eb00f3a3b9e2f0ca00926bfd141799ed139493f56de"
+];
+function qualityCapsReaderHash(source) {
+  const normalized = source.replaceAll("\r\n", "\n").split("\n").map((line) => line.trimEnd()).join("\n");
+  return createHash7("sha256").update(normalized).digest("hex");
+}
+
 // ../enforcement/src/eslint/diagnostics.ts
 init_define_SHORE_GUARD_BUILD();
 import { readFile as readFile9 } from "node:fs/promises";
@@ -32034,7 +32051,7 @@ async function measureImportDepth(options3) {
 
 // ../enforcement/src/eslint/quality-caps-inputs.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 import * as fs9 from "node:fs/promises";
 import { dirname as dirname9, join as join19, relative as relative10, resolve as resolve13, sep as sep7 } from "node:path";
 
@@ -32272,7 +32289,7 @@ async function sourcePaths2(directory) {
 async function fingerprint(path2) {
   try {
     if (!(await fs9.stat(path2)).isFile()) return "other";
-    return createHash7("sha256").update(await fs9.readFile(path2)).digest("hex");
+    return createHash8("sha256").update(await fs9.readFile(path2)).digest("hex");
   } catch (error62) {
     if (!missing(error62)) throw error62;
     try {
@@ -32812,7 +32829,7 @@ import { join as join24 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 var UnsupportedQualityCapsReaderError = class extends Error {
   constructor() {
-    super('The installed ESLint overlay reads only version-1 quality caps. Run "shore-guard guards apply" (or "guards apply --force") with this version first, then seed depth.');
+    super('The installed ESLint overlay reads only version-1 quality caps. Run "shore-guard guards apply" with this version first. If apply reports an edited reader, replace shoreCapsReadCeilings in eslint.config.shore.mjs with the current generated function or remove your edits to that function. Run "shore-guard guards apply" again to record the reader, commit the changes, then retry "shore-guard guards tighten --seed-depth".');
     this.name = "UnsupportedQualityCapsReaderError";
   }
 };
@@ -33209,7 +33226,7 @@ import { dirname as dirname16, relative as relative16, resolve as resolve19 } fr
 // ../enforcement/src/eslint/edit-daemon.ts
 init_define_SHORE_GUARD_BUILD();
 import { execFile as execFile3, spawn as spawn4 } from "node:child_process";
-import { createHash as createHash9, randomUUID as randomUUID4 } from "node:crypto";
+import { createHash as createHash10, randomUUID as randomUUID4 } from "node:crypto";
 import { constants as constants2, readFileSync as readFileSync2 } from "node:fs";
 import { access as access4, lstat as lstat5, mkdir as mkdir6, mkdtemp as mkdtemp3, readFile as readFile19, readdir as readdir4, rename as rename4, rm as rm4, rmdir, unlink as unlink3, utimes, writeFile as writeFile8 } from "node:fs/promises";
 import { createRequire as createRequire4 } from "node:module";
@@ -33220,7 +33237,7 @@ import { promisify as promisify2 } from "node:util";
 
 // ../enforcement/src/eslint/edit-fingerprint.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 import { readFile as readFile18, realpath as realpath6 } from "node:fs/promises";
 import { builtinModules, createRequire as createRequire3 } from "node:module";
 import { dirname as dirname14, isAbsolute as isAbsolute6, join as join27, relative as relative15, resolve as resolve17, sep as sep11 } from "node:path";
@@ -33331,7 +33348,7 @@ async function editFingerprint(root, overlay, shim) {
       scan.files.set(path2, await read(join27(root, path2)));
     })
   ]);
-  const hash3 = createHash8("sha256").update(shim);
+  const hash3 = createHash9("sha256").update(shim);
   for (const [path2, contents] of [...scan.files].sort(([a], [b]) => a.localeCompare(b))) {
     hash3.update(JSON.stringify([path2, contents?.length ?? -1])).update(contents ?? "");
   }
@@ -33356,7 +33373,7 @@ function localEditDaemon(root) {
   }
 }
 function digest3(text3) {
-  return createHash9("sha256").update(text3).digest("hex");
+  return createHash10("sha256").update(text3).digest("hex");
 }
 async function writeAtomic2(path2, source) {
   const staged = `${path2}.${randomUUID4()}.tmp`;
@@ -38316,7 +38333,7 @@ async function writeInstructions(root, target, manager, include, onSaveAccepted 
 // src/commands/guards-manifest.ts
 init_define_SHORE_GUARD_BUILD();
 import * as fs26 from "node:fs/promises";
-import { createHash as createHash10 } from "node:crypto";
+import { createHash as createHash11 } from "node:crypto";
 import { isAbsolute as isAbsolute9, relative as relative17, resolve as resolve33, sep as sep13 } from "node:path";
 async function resolveManifestSource(root, manifestPath, blueprints) {
   const confined3 = confinedFile(root, manifestPath);
@@ -38405,7 +38422,7 @@ function isRecord12(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function contentHash(contents) {
-  const digest4 = createHash10("sha256");
+  const digest4 = createHash11("sha256");
   for (const content of contents) digest4.update(String(Buffer.byteLength(content)), "utf8").update(":", "utf8").update(content, "utf8");
   return digest4.digest("hex");
 }
@@ -39033,24 +39050,24 @@ function isApplyData(value) {
 
 // src/commands/guards-rebuild-state.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash12, randomUUID as randomUUID9 } from "node:crypto";
+import { createHash as createHash13, randomUUID as randomUUID9 } from "node:crypto";
 import { join as join48 } from "node:path";
 
 // src/commands/guards-refresh-reader.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash12 } from "node:crypto";
 function capsReaderNeedsRefresh(source) {
-  const declarations = source.matchAll(/^[\t ]*const[\t ]+SHORE_CAPS_READER_VERSION[\t ]*=[\t ]*\d+[\t ]*;/gmu);
-  const current = [...declarations].some(([declaration]) => declaration.replace(/[\t ]/gu, "") === QUALITY_CAPS_READER_VERSION_DECLARATION.replaceAll(" ", ""));
+  const declarations = [...source.matchAll(/^[\t ]*const[\t ]+SHORE_CAPS_READER_VERSION[\t ]*=[\t ]*\d+[\t ]*;/gmu)];
+  const current = declarations.length === 1 && declarations[0]?.[0].replace(/[\t ]/gu, "") === QUALITY_CAPS_READER_VERSION_DECLARATION.replaceAll(" ", "");
   return source.includes("shoreCapsReadCeilings") && !current;
 }
 async function refreshAppliedCapsReader(options3, state, guards) {
   const recorded = state.fingerprint.files.find(({ path: path2 }) => path2 === ESLINT_PATH);
-  if (recorded === void 0 || recorded.projection !== void 0 && recorded.projection !== "content") return void 0;
   const fs28 = options3.fs ?? nodeFileSystem;
   const contents = await fs28.readFile(await confinedPath(options3.root, ESLINT_PATH));
-  if (createHash11("sha256").update(contents).digest("hex") !== recorded.sha256) return void 0;
-  const refreshed = replaceCapsReader(contents.toString("utf8"));
+  const digest4 = createHash12("sha256").update(contents).digest("hex");
+  const unedited = recorded !== void 0 && recorded.projection === "content" && digest4 === recorded.sha256;
+  const refreshed = replaceCapsReader(contents.toString("utf8"), unedited);
   if (refreshed === void 0) return void 0;
   if (refreshed === contents.toString("utf8")) return { message: "Architecture guards already applied.", files: [], steps: [] };
   const version2 = options3.cliVersion ?? "dev";
@@ -39072,7 +39089,11 @@ async function refreshAppliedCapsReader(options3, state, guards) {
   await writeManagedFile(options3.root, ESLINT_PATH, refreshed, {
     ...state,
     updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(),
-    fingerprint: { ...state.fingerprint, files: state.fingerprint.files.map((file2) => file2 === recorded ? { ...file2, projection: "content" } : file2) },
+    managedPaths: [.../* @__PURE__ */ new Set([...state.managedPaths, ESLINT_PATH])],
+    fingerprint: { ...state.fingerprint, files: [
+      ...state.fingerprint.files.filter(({ path: path2 }) => path2 !== ESLINT_PATH),
+      { path: ESLINT_PATH, projection: "content", sha256: digest4 }
+    ] },
     guards: { ...guards, renderVersion: version2 }
   }, fs28);
   return { message: `${detail}. ${skipped2.detail}`, files: [ESLINT_PATH], steps: [
@@ -39081,14 +39102,18 @@ async function refreshAppliedCapsReader(options3, state, guards) {
     { id: "state", status: "done", detail: "recorded render version and refreshed managed file hashes" }
   ] };
 }
-function replaceCapsReader(source) {
-  const matches2 = [...source.matchAll(/^function shoreCapsReadCeilings\s*\(\s*\)\s*\{/gmu)];
+function replaceCapsReader(source, unedited) {
+  const matches2 = [...source.matchAll(/\bfunction\s*\*?\s+shoreCapsReadCeilings\b/gu)];
   const start = matches2[0]?.index;
   if (matches2.length !== 1 || start === void 0) return void 0;
+  if (source.slice(source.lastIndexOf("\n", start) + 1, start).trim() !== "") return void 0;
   const end = readerEnd(source, start);
   if (end === void 0) return void 0;
+  if (!unedited && !RELEASED_QUALITY_CAPS_READER_HASHES.includes(qualityCapsReaderHash(source.slice(start, end)))) return void 0;
+  const declaration = /(?<=^[\t ]*)const[\t ]+SHORE_CAPS_READER_VERSION[\t ]*=[\t ]*\d+[\t ]*;/gmu;
+  const bindings = [...source.matchAll(/\b(?:const|let|var)\s+SHORE_CAPS_READER_VERSION\b/gu)];
+  if (bindings.length !== [...source.matchAll(declaration)].length) return void 0;
   const refreshed = source.slice(0, start) + qualityCapsReaderSource() + source.slice(end);
-  const declaration = /^const SHORE_CAPS_READER_VERSION\s*=\s*\d+;[\t ]*(?:\r?\n|$)/gmu;
   if ([...refreshed.matchAll(declaration)].length === 0) {
     return refreshed.replace(qualityCapsReaderSource(), () => `${QUALITY_CAPS_READER_VERSION_DECLARATION}
 ${qualityCapsReaderSource()}`);
@@ -39097,8 +39122,7 @@ ${qualityCapsReaderSource()}`);
   return refreshed.replace(declaration, () => {
     if (declared) return "";
     declared = true;
-    return `${QUALITY_CAPS_READER_VERSION_DECLARATION}
-`;
+    return QUALITY_CAPS_READER_VERSION_DECLARATION;
   });
 }
 function readerEnd(source, start) {
@@ -39170,7 +39194,7 @@ async function buildRecord(root, fs28, at, tracked, decisions) {
   if (decisions["quality-caps"] !== "declined") {
     const overlay = await fs28.readFile(join48(root, ESLINT_PATH));
     if (capsReaderNeedsRefresh(overlay.toString("utf8"))) {
-      fingerprint3 = combineFingerprints(fingerprint3.files.map((file2) => file2.path === ESLINT_PATH ? { ...file2, projection: "content", sha256: createHash12("sha256").update(overlay).digest("hex") } : file2));
+      fingerprint3 = combineFingerprints(fingerprint3.files.map((file2) => file2.path === ESLINT_PATH ? { ...file2, projection: "content", sha256: createHash13("sha256").update(overlay).digest("hex") } : file2));
     }
   }
   const manifest = result3.fingerprint.files.find(({ path: path2 }) => path2 === PACKAGE);
@@ -39267,7 +39291,7 @@ async function refreshAppliedInstructions(options3, state) {
 
 // src/commands/guards-render-eslint.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 import { dirname as dirname25, relative as relative19 } from "node:path";
 async function captureAppliedEslint(options3, state, fs28) {
   const contents = await fs28.readFile(await confinedPath(options3.root, ESLINT_PATH));
@@ -39275,7 +39299,7 @@ async function captureAppliedEslint(options3, state, fs28) {
   if (isShoreGeneratedEslintEntry(source) && !capsReaderNeedsRefresh(source)) return state;
   const fingerprint3 = combineFingerprints([
     ...state.fingerprint.files.filter(({ path: path2 }) => path2 !== ESLINT_PATH),
-    { path: ESLINT_PATH, projection: "content", sha256: createHash13("sha256").update(contents).digest("hex") }
+    { path: ESLINT_PATH, projection: "content", sha256: createHash14("sha256").update(contents).digest("hex") }
   ]);
   return { ...state, fingerprint: fingerprint3 };
 }
@@ -39498,7 +39522,7 @@ async function alreadyAppliedResult(options3, state, updateOnSave = true, rebuil
   const files = managedGuardFiles([...state.guards?.files ?? [], ...state.managedPaths.filter((path2) => path2 === ".gitignore")]);
   const notSetUp = await recordedNotSetUp(options3);
   const refreshInstructions2 = instructionsNeedRefresh(options3, state);
-  const checkedFiles = refreshInstructions2 ? files.filter((path2) => !isAgentInstructionsFile(path2)) : files;
+  const checkedFiles = files.filter((path2) => !(refreshInstructions2 && isAgentInstructionsFile(path2)) && (path2 !== ESLINT_PATH || state.fingerprint.files.some((file2) => file2.path === path2)));
   const current = await checkManagedDrift(options3.root, state, options3.fs ?? nodeFileSystem, checkedFiles);
   if (current.status !== "ok") return failure7(EXIT_CODES.config, `${current.path}: ${current.reason}`, [], []);
   const { drift } = current;
@@ -39506,14 +39530,16 @@ async function alreadyAppliedResult(options3, state, updateOnSave = true, rebuil
     const steps = reapplySteps(rebuilt);
     try {
       const refreshEslint = state.guards !== void 0 && await appliedEslintNeedsRefresh(options3);
-      const upgrade = await checkManagedDrift(options3.root, refreshEslint ? renderUpgradeDriftState(state) : state, options3.fs ?? nodeFileSystem, checkedFiles);
+      const source = !refreshEslint || state.guards === void 0 ? void 0 : await resolveRecordedSource(options3, recordedSource(state.guards));
+      const sourceUnavailable = source !== void 0 && ("error" in source || source.sourceHash !== state.guards?.sourceHash);
+      const upgradeState = refreshEslint && !sourceUnavailable ? renderUpgradeDriftState(state) : state;
+      const upgrade = await checkManagedDrift(options3.root, upgradeState, options3.fs ?? nodeFileSystem, checkedFiles);
       if (upgrade.status !== "ok") throw new Error(`${upgrade.path}: ${upgrade.reason}`);
       if (upgrade.drift.status === "drifted") return failure7(EXIT_CODES.userDecisionRequired, `Applied guard files have drifted: ${upgrade.drift.files.map(({ path: path2 }) => path2).join(", ")}. Review or restore the changed files.`, [], [], notSetUp);
-      const instructions = await refreshAppliedInstructions(options3, refreshEslint ? renderUpgradeDriftState(state) : state);
+      const instructions = await refreshAppliedInstructions(options3, upgradeState);
       const guards = instructions.state.guards;
-      const source = !refreshEslint || guards === void 0 ? void 0 : await resolveRecordedSource(options3, recordedSource(guards));
       const rendered = source === void 0 || guards === void 0 ? void 0 : "error" in source || source.sourceHash !== guards.sourceHash ? await refreshAppliedCapsReader(options3, instructions.state, guards) : await refreshAppliedEslint(options3, instructions.state, guards, source.pack);
-      const skipped2 = refreshEslint && rendered === void 0 ? [{ id: "render-eslint", status: "skipped", detail: `Skipped ${ESLINT_PATH}: original architecture source unavailable or changed; the installed reader could not be refreshed safely.` }] : [];
+      const skipped2 = refreshEslint && rendered === void 0 ? [{ id: "render-eslint", status: "skipped", detail: `Skipped ${ESLINT_PATH}: original architecture source unavailable or changed; the installed shoreCapsReadCeilings reader was edited or could not be identified uniquely. Replace it with the current generated function or remove your reader edits, then run guards apply to record it.` }] : [];
       const updated = new Map([...instructions.steps, ...rendered?.steps ?? skipped2].map((step) => [step.id, step]));
       const completed = steps.map((step) => step.id === "state" && rebuilt ? step : updated.get(step.id) ?? step);
       const summary4 = [rendered?.message ?? (instructions.steps.length > 0 ? "Shore Guard guidance refreshed." : "Architecture guards already applied."), ...skipped2.map(({ detail }) => detail)];
@@ -40370,13 +40396,13 @@ init_define_SHORE_GUARD_BUILD();
 
 // src/commands/edit-snapshot-files.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { constants as constants4, lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { lstat as lstat10, open as open3, realpath as realpath9 } from "node:fs/promises";
 import { basename as basename6, dirname as dirname27, isAbsolute as isAbsolute11, join as join50, relative as relative21, sep as sep15 } from "node:path";
 var SNAPSHOT_DIRECTORY = ".shore/cache/edit-snapshot";
 function sha256(contents) {
-  return createHash14("sha256").update(contents).digest("hex");
+  return createHash15("sha256").update(contents).digest("hex");
 }
 function isMissing9(error62) {
   return error62 instanceof Error && "code" in error62 && error62.code === "ENOENT";
