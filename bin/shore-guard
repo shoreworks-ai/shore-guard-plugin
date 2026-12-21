@@ -53,7 +53,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_SHORE_GUARD_BUILD_default;
 var init_define_SHORE_GUARD_BUILD = __esm({
   "<define:__SHORE_GUARD_BUILD__>"() {
-    define_SHORE_GUARD_BUILD_default = { sha: "408d136bec7b84e97f026f9462b58153db424588", version: "0.14.0" };
+    define_SHORE_GUARD_BUILD_default = { sha: "719bc71b1049f5beb740d53b886e5f5c2e53d476", version: "0.14.1" };
   }
 });
 
@@ -28366,8 +28366,9 @@ function readText(contents) {
 }
 
 // ../core/src/state/fingerprint.ts
-async function fingerprintManagedFiles(root, managedPaths, fs28) {
+async function fingerprintManagedFiles(root, managedPaths, fs28, contentPaths = []) {
   const paths = [...new Set(managedPaths)].sort();
+  const content = new Set(contentPaths);
   const files = [];
   const issues = /* @__PURE__ */ new Map();
   for (const path2 of paths) {
@@ -28378,6 +28379,10 @@ async function fingerprintManagedFiles(root, managedPaths, fs28) {
       if (stat8.isSymbolicLink()) return { status: "file-error", path: path2, reason: "managed file is a symbolic link" };
       if (!stat8.isFile()) return { status: "file-error", path: path2, reason: "managed path is not a regular file" };
       const contents = await fs28.readFile(safe);
+      if (content.has(path2)) {
+        files.push({ path: path2, sha256: digest(contents), projection: "content" });
+        continue;
+      }
       const projected = projectManagedFile(path2, contents);
       if (projected !== void 0) {
         files.push(projected.fingerprint);
@@ -28425,7 +28430,8 @@ function managedInstructions(contents) {
 
 // ../core/src/state/drift.ts
 async function checkManagedDrift(root, state, fs28, paths) {
-  const current = await fingerprintManagedFiles(root, paths ?? state.managedPaths, fs28);
+  const contentPaths = state.fingerprint.files.filter(({ projection: projection2 }) => projection2 === "content").map(({ path: path2 }) => path2);
+  const current = await fingerprintManagedFiles(root, paths ?? state.managedPaths, fs28, contentPaths);
   if (current.status !== "ok") return current;
   const pkg = current.fingerprint.files.find(({ path: path2 }) => path2 === PACKAGE_JSON);
   const legacy = legacyPackageEntry(state);
@@ -28472,7 +28478,7 @@ var fileFingerprintSchema = external_exports.object({
   path: external_exports.string().min(1),
   sha256: external_exports.string().regex(/^[a-f0-9]{64}$/),
   packageJson: external_exports.array(external_exports.string().min(1)).optional(),
-  projection: external_exports.enum(["presence", "instruction-block", "ignore-entries", "hook-block", "hook-command", "workflow-command"]).optional()
+  projection: external_exports.enum(["presence", "content", "instruction-block", "ignore-entries", "hook-block", "hook-command", "workflow-command"]).optional()
 }).strict();
 var repositoryFingerprintSchema = external_exports.object({
   sha256: external_exports.string().regex(/^[a-f0-9]{64}$/),
@@ -28505,7 +28511,7 @@ var guardsManifestSourceSchema = external_exports.object({
   hash: external_exports.string().min(1)
 }).strict();
 var REBUILT_GUARDS_SOURCE_ID = "unknown (rebuilt from committed setup)";
-var guardsRecord = external_exports.object({ appliedAt: external_exports.iso.datetime(), files: external_exports.array(external_exports.string()) });
+var guardsRecord = external_exports.object({ appliedAt: external_exports.iso.datetime(), files: external_exports.array(external_exports.string()), renderVersion: external_exports.string().min(1).optional() });
 var guardsStateSchema = external_exports.union([
   guardsRecord.extend({
     sourceHash: external_exports.string().min(1),
@@ -28526,6 +28532,7 @@ var guardsApplyStepIdSchema = external_exports.enum(["plan", "install", "render-
 var guardsItemIdSchema = external_exports.enum(["lint", "boundaries", "quality-caps", "shore-guard", "commit-hook", "on-save", "ci", "agent-instructions"]);
 var guardsProgressSchema = external_exports.object({
   sourceHash: external_exports.string().min(1),
+  renderVersion: external_exports.string().min(1).optional(),
   source: guardsSourceSchema,
   choice: external_exports.enum(["shore", "existing"]),
   startedAt: external_exports.iso.datetime(),
@@ -28652,12 +28659,13 @@ function message2(error62) {
 async function saveManagedState(root, state, changedPaths, fs28 = nodeFileSystem) {
   const managed = new Set(state.managedPaths);
   const changed = new Set(changedPaths);
+  const contentPaths = state.fingerprint.files.filter(({ projection: projection2 }) => projection2 === "content").map(({ path: path2 }) => path2);
   const legacyPackage = legacyPackageEntry(state);
   const legacy = state.fingerprint.files.filter((file2) => managed.has(file2.path) && !changed.has(file2.path) && (file2 === legacyPackage || file2.projection === void 0 && hasManagedProjection(file2.path)));
-  const migrations = await Promise.all(legacy.map(({ path: path2 }) => migrateUnchangedFile(root, state, path2, fs28)));
+  const migrations = await Promise.all(legacy.map(({ path: path2 }) => migrateUnchangedFile(root, state, path2, fs28, contentPaths)));
   const migrated = migrations.filter((file2) => file2 !== void 0);
   if (changed.size === 0 && migrated.length === 0) return;
-  const current = await fingerprintManagedFiles(root, changedPaths.filter((path2) => managed.has(path2)), fs28);
+  const current = await fingerprintManagedFiles(root, changedPaths.filter((path2) => managed.has(path2)), fs28, contentPaths);
   if (current.status !== "ok") throw new Error(`${current.path}: ${current.reason}`);
   for (const [path2, issue3] of current.issues) throw new Error(`${path2}: ${issue3}`);
   const replaced = /* @__PURE__ */ new Set([...changed, ...migrated.map(({ path: path2 }) => path2)]);
@@ -28667,8 +28675,8 @@ async function saveManagedState(root, state, changedPaths, fs28 = nodeFileSystem
   const saved = await saveState(root, { ...state, fingerprint: fingerprint3 }, fs28);
   if (saved.status === "error") throw new Error(saved.reason);
 }
-async function migrateUnchangedFile(root, state, path2, fs28) {
-  const current = await fingerprintManagedFiles(root, [path2], fs28);
+async function migrateUnchangedFile(root, state, path2, fs28, contentPaths) {
+  const current = await fingerprintManagedFiles(root, [path2], fs28, contentPaths);
   const file2 = current.status === "ok" && !current.issues.has(path2) ? current.fingerprint.files[0] : void 0;
   return file2 !== void 0 && path2 === PACKAGE_JSON ? migratePackageFingerprint(root, state, file2, fs28) : file2;
 }
@@ -28885,14 +28893,14 @@ async function workspaceConfigs(root, fs28) {
   for (const pattern of patterns) {
     const star = pattern.indexOf("*");
     if (star < 0) {
-      const relative21 = `${pattern.replace(/\/$/, "")}/tsconfig.json`;
-      if (await fs28.exists(join10(root, relative21))) found.push(relative21);
+      const relative22 = `${pattern.replace(/\/$/, "")}/tsconfig.json`;
+      if (await fs28.exists(join10(root, relative22))) found.push(relative22);
       continue;
     }
     const prefix = pattern.slice(0, star).replace(/\/$/, "");
     for (const child of await fs28.list(join10(root, prefix))) {
-      const relative21 = [prefix, child, "tsconfig.json"].filter(Boolean).join("/");
-      if (await fs28.exists(join10(root, relative21))) found.push(relative21);
+      const relative22 = [prefix, child, "tsconfig.json"].filter(Boolean).join("/");
+      if (await fs28.exists(join10(root, relative22))) found.push(relative22);
     }
   }
   return [...new Set(found)];
@@ -30172,8 +30180,8 @@ function prefixPathPattern(pattern, codebasePath) {
   const packageSubpath = /^[a-z0-9][a-z0-9._-]*\/\*$/u.test(value);
   const importSelector = !value.includes("/") || value.startsWith("@") || value.startsWith("../") || value.startsWith("*/") || value.startsWith("node:") || packageSubpath;
   if (value.startsWith("/") || value.includes("node_modules") || importSelector) return pattern;
-  const relative21 = value.startsWith("./") ? value.slice(2) : value;
-  return `${negated ? "!" : ""}${codebasePath}/${relative21}`;
+  const relative22 = value.startsWith("./") ? value.slice(2) : value;
+  return `${negated ? "!" : ""}${codebasePath}/${relative22}`;
 }
 function prefixPackPaths(pack, codebasePath) {
   if (codebasePath === "." || codebasePath === "") return pack;
@@ -30596,6 +30604,32 @@ function qualityCapFragmentsSource() {
   }));
 }`;
 }
+var QUALITY_CAPS_READER_VERSION_DECLARATION = "const SHORE_CAPS_READER_VERSION = 2;";
+function qualityCapsReaderSource() {
+  return String.raw`function shoreCapsReadCeilings() {
+  let source;
+  try {
+    source = shoreCapsReadFileSync(shoreCapsFile, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return {};
+    throw new Error('Cannot read Shore Guard quality caps file ' + shoreCapsFile, { cause: error });
+  }
+  let data;
+  try {
+    data = JSON.parse(source);
+  } catch (error) {
+    throw new Error('Invalid Shore Guard quality caps file ' + shoreCapsFile + ': invalid JSON.', { cause: error });
+  }
+  if (!shoreCapsObject(data) || ![1, SHORE_CAPS_READER_VERSION].includes(data.version) || !shoreCapsObject(data.files)
+    || Object.keys(data).some((key) => !['version', 'files', ...(data.version === 2 ? ['graph'] : [])].includes(key))
+    || Object.values(data.files).some((entry) => !shoreCapsObject(entry)
+      || Object.entries(entry).some(([rule, value]) => !shoreCapsNumericRules.includes(rule)
+        || !Number.isInteger(value) || value <= 0))) {
+    throw new Error('Invalid Shore Guard quality caps file ' + shoreCapsFile + ': expected version 1 or 2 and per-file positive integer numeric caps.');
+  }
+  return data.files;
+}`;
+}
 function qualityCapsRuntime() {
   return String.raw`import { readFileSync as shoreCapsReadFileSync } from 'node:fs';
 import { createRequire as shoreCapsCreateRequire } from 'node:module';
@@ -30603,6 +30637,7 @@ import { dirname as shoreCapsDirname, resolve as shoreCapsResolve } from 'node:p
 import { fileURLToPath as shoreCapsFileURLToPath } from 'node:url';
 import { builtinRules as shoreCapsBuiltinRules } from 'eslint/use-at-your-own-risk';
 
+${QUALITY_CAPS_READER_VERSION_DECLARATION}
 const shoreCapsRequire = shoreCapsCreateRequire(import.meta.url);
 const shoreCapsFile = shoreCapsResolve(shoreCapsDirname(shoreCapsFileURLToPath(import.meta.url)), ${JSON.stringify(QUALITY_CAPS_FILE)});
 const shoreCapsNumericRules = ${JSON.stringify(QUALITY_CAP_NUMERIC_RULES)};
@@ -30624,29 +30659,7 @@ try {
 if (shoreCapsNoAny !== undefined) shoreCapsRules['no-explicit-any'] = shoreCapsNoAny;
 
 const shoreCapsObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-function shoreCapsReadCeilings() {
-  let source;
-  try {
-    source = shoreCapsReadFileSync(shoreCapsFile, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return {};
-    throw new Error('Cannot read Shore Guard quality caps file ' + shoreCapsFile, { cause: error });
-  }
-  let data;
-  try {
-    data = JSON.parse(source);
-  } catch (error) {
-    throw new Error('Invalid Shore Guard quality caps file ' + shoreCapsFile + ': invalid JSON.', { cause: error });
-  }
-  if (!shoreCapsObject(data) || ![1, 2].includes(data.version) || !shoreCapsObject(data.files)
-    || Object.keys(data).some((key) => !['version', 'files', ...(data.version === 2 ? ['graph'] : [])].includes(key))
-    || Object.values(data.files).some((entry) => !shoreCapsObject(entry)
-      || Object.entries(entry).some(([rule, value]) => !shoreCapsNumericRules.includes(rule)
-        || !Number.isInteger(value) || value <= 0))) {
-    throw new Error('Invalid Shore Guard quality caps file ' + shoreCapsFile + ': expected version 1 or 2 and per-file positive integer numeric caps.');
-  }
-  return data.files;
-}
+${qualityCapsReaderSource()}
 
 const shoreCapsBuildFragments = ${qualityCapFragmentsSource()};
 
@@ -32797,6 +32810,12 @@ init_define_SHORE_GUARD_BUILD();
 import { realpath as realpath5 } from "node:fs/promises";
 import { join as join24 } from "node:path";
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+var UnsupportedQualityCapsReaderError = class extends Error {
+  constructor() {
+    super('The installed ESLint overlay reads only version-1 quality caps. Run "shore-guard guards apply" (or "guards apply --force") with this version first, then seed depth.');
+    this.name = "UnsupportedQualityCapsReaderError";
+  }
+};
 async function assertClean(repoPath2) {
   const state = await preflightGit(repoPath2);
   if (state.status !== "safe") {
@@ -32810,12 +32829,17 @@ async function seedQualityCapsDepth(options3) {
   if (original === void 0) throw new Error("No .shore/quality-caps.json; run shore-guard guards apply first.");
   const previous = parseQualityCaps(original.toString("utf8"), path2);
   if (previous.graph !== void 0) throw new Error("Cannot seed import depth: a graph section already exists. Use shore-guard guards tighten to lower its ceiling.");
+  const configPath = join24(repoPath2, "eslint.config.shore.mjs");
+  const overlay = await readCapInput(configPath);
+  if (overlay === void 0 || !/^const SHORE_CAPS_READER_VERSION = 2;\r?$/mu.test(overlay.toString("utf8"))) {
+    throw new UnsupportedQualityCapsReaderError();
+  }
   await assertClean(repoPath2);
   const head = await resolveHeadSha({ cwd: repoPath2 });
   const gitDirectory = await qualityCapsGitDirectory(repoPath2);
   const select = () => selectCapInputs({
     repoPath: repoPath2,
-    configPath: join24(repoPath2, "eslint.config.shore.mjs"),
+    configPath,
     gitDirectory,
     mode: "init",
     scope: "all",
@@ -32825,12 +32849,13 @@ async function seedQualityCapsDepth(options3) {
   const graph = await measureInitialDepthGraph({ repoPath: repoPath2, ...options3.root === void 0 ? {} : { root: options3.root } });
   const assertUnchanged = async () => {
     await assertClean(repoPath2);
-    const [headNow, manifestNow, selectionNow] = await Promise.all([
+    const [headNow, manifestNow, overlayNow, selectionNow] = await Promise.all([
       resolveHeadSha({ cwd: repoPath2 }),
       readCapInput(path2),
+      readCapInput(configPath),
       select()
     ]);
-    if (head !== headNow || !isDeepStrictEqual2(original, manifestNow) || !isDeepStrictEqual2(selection, selectionNow)) {
+    if (head !== headNow || !isDeepStrictEqual2(original, manifestNow) || !isDeepStrictEqual2(overlay, overlayNow) || !isDeepStrictEqual2(selection, selectionNow)) {
       throw new Error(STALE_CAP_INPUTS);
     }
   };
@@ -34894,7 +34919,7 @@ init_define_SHORE_GUARD_BUILD();
 import { realpathSync as realpathSync3 } from "node:fs";
 import { readFile as readFile44 } from "node:fs/promises";
 import { homedir as homedir5, hostname as hostname3 } from "node:os";
-import { dirname as dirname28, join as join52, resolve as resolve35 } from "node:path";
+import { dirname as dirname29, join as join52, resolve as resolve35 } from "node:path";
 
 // ../api-client/src/index.ts
 init_define_SHORE_GUARD_BUILD();
@@ -37921,17 +37946,17 @@ async function setConsent(options3) {
   const consent = options3.setConsent;
   if (consent !== "always" && consent !== "ask" && consent !== "never") return failure6(EXIT_CODES.config, "--set-consent must be always, ask, or never.");
   const fs28 = options3.fs ?? defaultFs;
-  const relative21 = ".shore/guard.json";
-  const path2 = confined(options3.cwd, relative21);
+  const relative22 = ".shore/guard.json";
+  const path2 = confined(options3.cwd, relative22);
   const confinement = await assertConfinedWrite(options3.cwd, path2, fs28);
   if (confinement !== void 0) return failure6(EXIT_CODES.config, confinement);
   const loaded = await loadState(options3.cwd, fs28);
   if (loaded.status !== "ok" && loaded.status !== "not-found") return failure6(EXIT_CODES.config, loaded.remediation);
-  const state = loaded.status === "ok" && loaded.state.managedPaths.includes(relative21) ? loaded.state : void 0;
+  const state = loaded.status === "ok" && loaded.state.managedPaths.includes(relative22) ? loaded.state : void 0;
   if (state !== void 0) {
-    const current2 = await fingerprintManagedFiles(options3.cwd, [relative21], fs28);
+    const current2 = await fingerprintManagedFiles(options3.cwd, [relative22], fs28);
     if (current2.status !== "ok") return failure6(EXIT_CODES.config, current2.reason);
-    const stored = { ...state.fingerprint, files: state.fingerprint.files.filter((file2) => file2.path === relative21) };
+    const stored = { ...state.fingerprint, files: state.fingerprint.files.filter((file2) => file2.path === relative22) };
     if (detectDrift(stored, current2.fingerprint).status === "drifted") {
       return failure6(EXIT_CODES.userDecisionRequired, "Review or restore .shore/guard.json before changing report consent. To accept intentional edits, run shore-guard doctor --accept-config.");
     }
@@ -37943,7 +37968,7 @@ async function setConsent(options3) {
   try {
     await writeManagedFile(
       options3.cwd,
-      relative21,
+      relative22,
       `${JSON.stringify(config2, null, 2)}
 `,
       state === void 0 ? void 0 : { ...state, updatedAt: now(options3).toISOString() },
@@ -37973,8 +37998,8 @@ async function submitOne(report, options3) {
 async function queueReport(report, options3) {
   const fs28 = options3.fs ?? defaultFs;
   const timestamp = now(options3).toISOString();
-  const relative21 = `.shore/reports/${timestamp.replaceAll(":", "-")}-${report.stage}.json`;
-  const path2 = confined(options3.cwd, relative21);
+  const relative22 = `.shore/reports/${timestamp.replaceAll(":", "-")}-${report.stage}.json`;
+  const path2 = confined(options3.cwd, relative22);
   const confinement = await assertConfinedWrite(options3.cwd, path2, fs28);
   if (confinement !== void 0) return failure6(EXIT_CODES.config, confinement);
   try {
@@ -37984,8 +38009,8 @@ async function queueReport(report, options3) {
   } catch (error62) {
     return failure6(EXIT_CODES.config, `Could not queue report: ${message7(error62)}`);
   }
-  const saved = await appendReportState(options3, report, { pendingPath: relative21 });
-  return saved ?? failure6(EXIT_CODES.remoteUnavailable, "queued; run shore-guard report submit --pending", { pendingPath: relative21 });
+  const saved = await appendReportState(options3, report, { pendingPath: relative22 });
+  return saved ?? failure6(EXIT_CODES.remoteUnavailable, "queued; run shore-guard report submit --pending", { pendingPath: relative22 });
 }
 async function submitPending(options3) {
   const fs28 = options3.fs ?? defaultFs;
@@ -38001,8 +38026,8 @@ async function submitPending(options3) {
   }
   let submitted = 0;
   for (const name of names) {
-    const relative21 = `.shore/reports/${basename5(name)}`;
-    const loaded = await readJson2(confined(options3.cwd, relative21), fs28);
+    const relative22 = `.shore/reports/${basename5(name)}`;
+    const loaded = await readJson2(confined(options3.cwd, relative22), fs28);
     if (!loaded.ok) return failure6(EXIT_CODES.config, loaded.message);
     const parsed = guardFeedbackReportSchema.safeParse(loaded.value);
     if (!parsed.success) return failure6(EXIT_CODES.config, formatIssues(parsed.error));
@@ -38010,9 +38035,9 @@ async function submitPending(options3) {
     if (unsafe2.length > 0) return failure6(EXIT_CODES.config, `Report contains unsafe content in item indexes: ${unsafe2.join(", ")}.`);
     try {
       const result3 = await options3.apiClientFactory().submitGuardFeedbackReport(parsed.data);
-      const stateFailure = await completePendingState(options3, relative21, result3.id);
+      const stateFailure = await completePendingState(options3, relative22, result3.id);
       if (stateFailure !== void 0) return stateFailure;
-      await fs28.unlink(confined(options3.cwd, relative21));
+      await fs28.unlink(confined(options3.cwd, relative22));
       submitted += 1;
     } catch (error62) {
       if (error62 instanceof AuthError) return failure6(EXIT_CODES.auth, error62.message);
@@ -38135,9 +38160,9 @@ function probeFileSystem(fs28) {
 }
 async function assertConfinedWrite(root, target, fs28) {
   const base = resolve32(root);
-  const relative21 = target.slice(base.length + 1);
+  const relative22 = target.slice(base.length + 1);
   let current = base;
-  for (const part of relative21.split(sep12)) {
+  for (const part of relative22.split(sep12)) {
     current = join41(current, part);
     try {
       if ((await fs28.lstat(current)).isSymbolicLink()) return `Refusing to write through symbolic link: ${current}`;
@@ -38755,7 +38780,7 @@ async function exists10(path2) {
 // src/commands/guards-apply.ts
 init_define_SHORE_GUARD_BUILD();
 import * as nodeFs3 from "node:fs/promises";
-import { dirname as dirname25, join as join49, relative as relative19 } from "node:path";
+import { dirname as dirname26, join as join49, relative as relative20 } from "node:path";
 
 // src/commands/guards-on-save-reapply.ts
 init_define_SHORE_GUARD_BUILD();
@@ -38949,7 +38974,7 @@ async function reapplyOnSave(options3, result3) {
     return { ...result3, message: install === void 0 ? result3.message : `${result3.message}
 ${install.detail}`, data: {
       ...result3.data,
-      files,
+      files: [.../* @__PURE__ */ new Set([...result3.data.files ?? [], ...files])],
       ...onSave.length === 0 ? {} : { onSave },
       notSetUp,
       steps: updatedSteps(result3.data.steps, steps)
@@ -39002,8 +39027,80 @@ function isApplyData(value) {
 
 // src/commands/guards-rebuild-state.ts
 init_define_SHORE_GUARD_BUILD();
-import { randomUUID as randomUUID9 } from "node:crypto";
+import { createHash as createHash12, randomUUID as randomUUID9 } from "node:crypto";
 import { join as join48 } from "node:path";
+
+// src/commands/guards-refresh-reader.ts
+init_define_SHORE_GUARD_BUILD();
+import { createHash as createHash11 } from "node:crypto";
+function capsReaderNeedsRefresh(source) {
+  const declarations = source.matchAll(/^[\t ]*const[\t ]+SHORE_CAPS_READER_VERSION[\t ]*=[\t ]*\d+[\t ]*;/gmu);
+  const current = [...declarations].some(([declaration]) => declaration.replace(/[\t ]/gu, "") === QUALITY_CAPS_READER_VERSION_DECLARATION.replaceAll(" ", ""));
+  return source.includes("shoreCapsReadCeilings") && !current;
+}
+async function refreshAppliedCapsReader(options3, state, guards) {
+  const recorded = state.fingerprint.files.find(({ path: path2 }) => path2 === ESLINT_PATH);
+  if (recorded === void 0 || recorded.projection !== void 0 && recorded.projection !== "content") return void 0;
+  const fs28 = options3.fs ?? nodeFileSystem;
+  const contents = await fs28.readFile(await confinedPath(options3.root, ESLINT_PATH));
+  if (createHash11("sha256").update(contents).digest("hex") !== recorded.sha256) return void 0;
+  const refreshed = replaceCapsReader(contents.toString("utf8"));
+  if (refreshed === void 0) return void 0;
+  if (refreshed === contents.toString("utf8")) return { message: "Architecture guards already applied.", files: [], steps: [] };
+  const version2 = options3.cliVersion ?? "dev";
+  const detail = `refreshed quality-caps reader for ${version2}; architecture source unavailable`;
+  if (options3.dryRun === true) return {
+    message: `Would refresh quality-caps reader for ${version2}; architecture source unavailable.`,
+    files: [],
+    steps: [
+      { id: "render-eslint", status: "skipped", detail: `dry-run: ${detail}` },
+      { id: "state", status: "skipped", detail: `dry-run: record render version ${version2} and refreshed hashes` }
+    ]
+  };
+  await writeManagedFile(options3.root, ESLINT_PATH, refreshed, {
+    ...state,
+    updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(),
+    fingerprint: { ...state.fingerprint, files: state.fingerprint.files.map((file2) => file2 === recorded ? { ...file2, projection: "content" } : file2) },
+    guards: { ...guards, renderVersion: version2 }
+  }, fs28);
+  return { message: detail, files: [ESLINT_PATH], steps: [
+    { id: "render-eslint", status: "done", detail },
+    { id: "state", status: "done", detail: "recorded render version and refreshed managed file hashes" }
+  ] };
+}
+function replaceCapsReader(source) {
+  const matches2 = [...source.matchAll(/^function shoreCapsReadCeilings\s*\(\s*\)\s*\{/gmu)];
+  const start = matches2[0]?.index;
+  if (matches2.length !== 1 || start === void 0) return void 0;
+  const end = readerEnd(source, start);
+  if (end === void 0) return void 0;
+  const refreshed = source.slice(0, start) + qualityCapsReaderSource() + source.slice(end);
+  const declaration = /^const SHORE_CAPS_READER_VERSION\s*=\s*\d+;[\t ]*(?:\r?\n|$)/gmu;
+  if ([...refreshed.matchAll(declaration)].length === 0) {
+    return refreshed.replace(qualityCapsReaderSource(), () => `${QUALITY_CAPS_READER_VERSION_DECLARATION}
+${qualityCapsReaderSource()}`);
+  }
+  let declared = false;
+  return refreshed.replace(declaration, () => {
+    if (declared) return "";
+    declared = true;
+    return `${QUALITY_CAPS_READER_VERSION_DECLARATION}
+`;
+  });
+}
+function readerEnd(source, start) {
+  const tokens = source.slice(start).matchAll(/'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|`(?:\\[\s\S]|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|[{}]/gu);
+  let depth = 0;
+  for (const token of tokens) {
+    if (token[0] === "{") depth += 1;
+    if (token[0] !== "}") continue;
+    depth -= 1;
+    if (depth === 0) return start + token.index + 1;
+  }
+  return void 0;
+}
+
+// src/commands/guards-rebuild-state.ts
 var CONFIG = ".shore/guard.json";
 var PACKAGE = "package.json";
 var IGNORE = ".gitignore";
@@ -39056,6 +39153,13 @@ async function buildRecord(root, fs28, at, tracked, decisions) {
     const issue3 = result3.issues.get(path2);
     if (issue3 !== void 0) throw new Error(`${path2}: ${issue3}`);
   }
+  let fingerprint3 = result3.fingerprint;
+  if (decisions["quality-caps"] !== "declined") {
+    const overlay = await fs28.readFile(join48(root, ESLINT_PATH));
+    if (capsReaderNeedsRefresh(overlay.toString("utf8"))) {
+      fingerprint3 = combineFingerprints(fingerprint3.files.map((file2) => file2.path === ESLINT_PATH ? { ...file2, projection: "content", sha256: createHash12("sha256").update(overlay).digest("hex") } : file2));
+    }
+  }
   const manifest = result3.fingerprint.files.find(({ path: path2 }) => path2 === PACKAGE);
   if (manifest === void 0) throw new Error(`${PACKAGE} is missing`);
   const hook = decisions["commit-hook"] === "accepted" && trackedHook === void 0 ? await packageHook(root, manifest.packageJson) : void 0;
@@ -39065,12 +39169,12 @@ async function buildRecord(root, fs28, at, tracked, decisions) {
     schemaVersion: 1,
     updatedAt: at,
     managedPaths,
-    fingerprint: result3.fingerprint,
+    fingerprint: fingerprint3,
     run: { id: randomUUID9(), startedAt: at, completedAt: at, plan: [], applied: [], skipped: [], errors: [] },
     guards: { sourceId: REBUILT_GUARDS_SOURCE_ID, appliedAt: at, files }
   };
   const captured = capturedPackageFingerprint(manifest, state, decisions["quality-caps"] === "accepted");
-  return { ...state, fingerprint: combineFingerprints(result3.fingerprint.files.map((file2) => file2 === manifest ? captured : file2)) };
+  return { ...state, fingerprint: combineFingerprints(fingerprint3.files.map((file2) => file2 === manifest ? captured : file2)) };
 }
 async function packageHook(root, entries) {
   if (entries?.some((entry2) => entry2 === "dependency:husky" || entry2 === "script:prepare:husky") === true) {
@@ -39108,6 +39212,96 @@ async function read2(root, fs28, path2) {
   return (await fs28.readFile(join48(root, path2))).toString("utf8");
 }
 
+// src/commands/guards-render-eslint.ts
+init_define_SHORE_GUARD_BUILD();
+import { createHash as createHash13 } from "node:crypto";
+import { dirname as dirname25, relative as relative19 } from "node:path";
+async function captureAppliedEslint(options3, state, fs28) {
+  const contents = await fs28.readFile(await confinedPath(options3.root, ESLINT_PATH));
+  const source = contents.toString("utf8");
+  if (isShoreGeneratedEslintEntry(source) && !capsReaderNeedsRefresh(source)) return state;
+  const fingerprint3 = combineFingerprints([
+    ...state.fingerprint.files.filter(({ path: path2 }) => path2 !== ESLINT_PATH),
+    { path: ESLINT_PATH, projection: "content", sha256: createHash13("sha256").update(contents).digest("hex") }
+  ]);
+  return { ...state, fingerprint: fingerprint3 };
+}
+function renderUpgradeDriftState(state) {
+  return { ...state, fingerprint: {
+    ...state.fingerprint,
+    files: state.fingerprint.files.map((file2) => file2.path === ESLINT_PATH && file2.projection === void 0 ? { ...file2, projection: "content" } : file2)
+  } };
+}
+async function appliedEslintNeedsRefresh(options3) {
+  const fs28 = options3.fs ?? nodeFileSystem;
+  const source = (await fs28.readFile(await confinedPath(options3.root, ESLINT_PATH))).toString("utf8");
+  if (!capsReaderNeedsRefresh(source)) return false;
+  const config2 = await loadGuardConfig(options3.root, fs28);
+  return config2.status !== "ok" || config2.config.setupDecisions?.["quality-caps"] !== "declined";
+}
+async function renderEslintStep(options3, pack, qualityCaps, fs28, renderEslint2, steps, files) {
+  const boundaries = { tsConfigFileName: options3.inventory.typescript.tsconfigPath ?? null, qualityCaps };
+  if (options3.inventory.eslint.legacyConfigPath !== void 0 && !options3.inventory.eslint.flat) {
+    await writeTextAtomic(await confinedPath(options3.root, ESLINT_PATH), renderEslintBoundarySource(pack, boundaries), fs28);
+    files.push(ESLINT_PATH);
+    steps.push({ id: "render-eslint", status: "done", detail: `rendered ${ESLINT_PATH} for Shore Guard` });
+    return;
+  }
+  const result3 = await renderEslint2(options3.root, pack, { boundaries });
+  if (!result3.ok) throw new Error(result3.fallbackReason);
+  const renderedPath = relative19(options3.root, result3.path);
+  files.push(renderedPath);
+  if (result3.mode === "greenfield") {
+    await writeTextAtomic(await confinedPath(options3.root, ESLINT_ENTRY_PATH), `${provenanceHeader(pack)}
+export { default } from './${renderedPath}';
+`, fs28);
+    files.push(ESLINT_ENTRY_PATH);
+  }
+  steps.push({ id: "render-eslint", status: "done", detail: `rendered ${renderedPath}` });
+}
+async function refreshAppliedEslint(options3, state, guards, pack) {
+  const version2 = options3.cliVersion ?? "dev";
+  if (options3.dryRun === true) return {
+    message: `Would re-render managed files for ${version2}; no files were changed.`,
+    files: [],
+    steps: [
+      { id: "render-eslint", status: "skipped", detail: `dry-run: would re-render for ${version2}` },
+      { id: "state", status: "skipped", detail: `dry-run: record render version ${version2} and refreshed hashes` }
+    ]
+  };
+  const fs28 = options3.fs ?? nodeFileSystem;
+  const config2 = await loadGuardConfig(options3.root, fs28);
+  if (config2.status !== "ok") throw new Error("Cannot load .shore/guard.json to preserve the recorded quality-caps decision.");
+  const steps = [];
+  const files = [];
+  await renderEslintStep(
+    options3,
+    pack,
+    config2.config.setupDecisions?.["quality-caps"] !== "declined",
+    fs28,
+    options3.operations?.renderEslint ?? writeLayeredEslintConfig,
+    steps,
+    files
+  );
+  await saveManagedState(options3.root, {
+    ...state,
+    updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(),
+    fingerprint: { ...state.fingerprint, files: state.fingerprint.files.map((file2) => file2.path === ESLINT_PATH ? { ...file2, projection: "content" } : file2) },
+    managedPaths: [...new Set(managedGuardFiles([...state.managedPaths, ...files]))],
+    guards: { ...guards, renderVersion: version2, files: [.../* @__PURE__ */ new Set([...guards.files, ...files])] }
+  }, files, fs28);
+  return { message: `Architecture guards re-rendered for ${version2}.`, files, steps: [
+    { id: "render-eslint", status: "done", detail: `re-rendered for ${version2}` },
+    { id: "state", status: "done", detail: "recorded render version and refreshed managed file hashes" }
+  ] };
+}
+async function writeTextAtomic(path2, value, fs28) {
+  const temporary = `${path2}.shore-guard-tmp`;
+  await fs28.mkdir(dirname25(path2), { recursive: true });
+  await fs28.writeFile(temporary, value);
+  await fs28.rename(temporary, path2);
+}
+
 // src/commands/guards-apply.ts
 var STEP_IDS = ["plan", "install", "render-eslint", "quality-caps", "baseline-eslint", "config", "on-save", "hook", "ci", "instructions", "state"];
 var EDIT_GATE = "shore-guard.edit";
@@ -39129,10 +39323,8 @@ async function selectSource(options3, loaded) {
       return { result: alreadySetUpFailure(loaded.state.guards.sourceId) };
     }
     if (!explicit && options3.force === true) {
-      const { source, sourceId, sourceHash } = loaded.state.guards;
-      const reference = source ?? (sourceId.startsWith("manifest:") ? { kind: "manifest", path: sourceId.slice("manifest:".length) } : { kind: "blueprint", id: sourceId });
-      const resolved3 = await resolveRecordedSource(options3, reference);
-      if ("pack" in resolved3 && resolved3.sourceHash === sourceHash) return { source: resolved3 };
+      const resolved3 = await resolveRecordedSource(options3, recordedSource(loaded.state.guards));
+      if ("pack" in resolved3 && resolved3.sourceHash === loaded.state.guards.sourceHash) return { source: resolved3 };
       return { result: failure7(EXIT_CODES.userDecisionRequired, "The original architecture source is unavailable or changed. Pass the original --blueprint <id>, --source <path>, or --manifest <path> with --force.", [], []) };
     }
     if (!explicit) {
@@ -39143,7 +39335,13 @@ async function selectSource(options3, loaded) {
         const invalid2 = [...accepted.invalid, ...declined.invalid];
         if (invalid2.length > 0) return { result: failure7(EXIT_CODES.config, `Unknown setup item: ${invalid2.join(", ")}.`, [], []) };
         const decision2 = declined.ids.has("agent-instructions") ? "declined" : "accepted";
-        return { result: await reviseInstructions(options3, loaded.state, loaded.state.guards, decision2) };
+        const revised = await reviseInstructions(options3, loaded.state, loaded.state.guards, decision2);
+        if (revised.exitCode !== EXIT_CODES.pass) return { result: revised };
+        const current = options3.dryRun === true ? loaded : await loadState(options3.root, options3.fs);
+        if (current.status !== "ok") return { result: failure7(EXIT_CODES.config, "Shore state could not be loaded after updating agent guidance.", [], []) };
+        const refreshed = await alreadyAppliedResult(options3, current.state, false);
+        return { result: { ...refreshed, message: `${revised.message}
+${refreshed.message}` } };
       }
       return { result: await alreadyAppliedResult(options3, loaded.state) };
     }
@@ -39178,6 +39376,9 @@ function resolveRecordedSource(options3, source) {
     options3.blueprints
   );
 }
+function recordedSource(guards) {
+  return guards.source ?? (guards.sourceId.startsWith("manifest:") ? { kind: "manifest", path: guards.sourceId.slice("manifest:".length) } : { kind: "blueprint", id: guards.sourceId });
+}
 async function reviseInstructions(options3, state, guards, decision2) {
   const fs28 = options3.fs ?? nodeFileSystem;
   const oldPath = guards.files.find(isAgentInstructionsFile);
@@ -39211,7 +39412,7 @@ async function reviseInstructions(options3, state, guards, decision2) {
         guards: { ...guards, files: [...guards.files.filter((path2) => path2 !== oldPath), ...instructions] }
       }, [".shore/guard.json", ...instructions], fs28);
     } catch (error62) {
-      if (changed) await writeTextAtomic(configPath, previous, fs28);
+      if (changed) await writeTextAtomic2(configPath, previous, fs28);
       throw error62;
     }
     const result3 = success6(`${include ? "Added" : "Removed"} ${detail}`, steps, [], await recordedNotSetUp(options3));
@@ -39223,8 +39424,8 @@ async function reviseInstructions(options3, state, guards, decision2) {
 function alreadySetUpFailure(sourceId) {
   return failure7(EXIT_CODES.userDecisionRequired, `Guards are already set up from ${sourceId}. Shore Guard does not replace an existing setup; change the generated rules directly.`, [], []);
 }
-function reapplySteps() {
-  return STEP_IDS.map((id) => ({ id, status: "skipped", detail: "already applied" }));
+function reapplySteps(rebuilt = false) {
+  return STEP_IDS.map((id) => id === "state" && rebuilt ? { id, status: "done", detail: "rebuilt from committed setup" } : { id, status: "skipped", detail: "already applied" });
 }
 async function rebuildLocalSetup(options3, state) {
   const steps = reapplySteps();
@@ -39234,16 +39435,34 @@ async function rebuildLocalSetup(options3, state) {
   }
   const saved = await saveState(options3.root, state, options3.fs);
   if (saved.status !== "ok") return failure7(EXIT_CODES.config, saved.reason, steps, [], notSetUp);
-  const completed = steps.map((step) => step.id === "state" ? { id: "state", status: "done", detail: "rebuilt from committed setup" } : step);
-  return reapplyOnSave({ ...options3, accept: void 0, decline: void 0 }, success6("Rebuilt the local setup record from committed setup.", completed, [], notSetUp));
+  const refreshed = await alreadyAppliedResult({ ...options3, accept: void 0, decline: void 0 }, state, true, true);
+  return { ...refreshed, message: `Rebuilt the local setup record from committed setup.
+${refreshed.message}` };
 }
-async function alreadyAppliedResult(options3, state) {
+async function alreadyAppliedResult(options3, state, updateOnSave = true, rebuilt = false) {
+  const finish = (result3) => updateOnSave ? reapplyOnSave(options3, result3) : Promise.resolve(result3);
   const files = managedGuardFiles([...state.guards?.files ?? [], ...state.managedPaths.filter((path2) => path2 === ".gitignore")]);
   const notSetUp = await recordedNotSetUp(options3);
   const current = await checkManagedDrift(options3.root, state, options3.fs ?? nodeFileSystem, files);
   if (current.status !== "ok") return failure7(EXIT_CODES.config, `${current.path}: ${current.reason}`, [], []);
   const { drift } = current;
-  if (drift.status === "clean") return reapplyOnSave(options3, success6("Architecture guards already applied.", reapplySteps(), [], notSetUp));
+  if (drift.status === "clean") {
+    const guards = state.guards;
+    const steps = reapplySteps(rebuilt);
+    try {
+      if (guards === void 0 || !await appliedEslintNeedsRefresh(options3)) return await finish(success6("Architecture guards already applied.", steps, [], notSetUp));
+      const upgrade = await checkManagedDrift(options3.root, renderUpgradeDriftState(state), options3.fs ?? nodeFileSystem, files);
+      if (upgrade.status !== "ok") throw new Error(`${upgrade.path}: ${upgrade.reason}`);
+      if (upgrade.drift.status === "drifted") return failure7(EXIT_CODES.userDecisionRequired, `Applied guard files have drifted: ${upgrade.drift.files.map(({ path: path2 }) => path2).join(", ")}. Review or restore the changed files.`, [], [], notSetUp);
+      const source = await resolveRecordedSource(options3, recordedSource(guards));
+      const rendered = "error" in source ? await refreshAppliedCapsReader(options3, state, guards) : source.sourceHash === guards.sourceHash ? await refreshAppliedEslint(options3, state, guards, source.pack) : void 0;
+      if (rendered === void 0) return failure7(EXIT_CODES.userDecisionRequired, "Cannot re-render the managed files because the original architecture source is unavailable or changed. Run guards apply --force with the original --blueprint <id>, --source <path>, or --manifest <path>.", [], [], notSetUp);
+      const completed = steps.map((step) => step.id === "state" && rebuilt ? step : rendered.steps.find(({ id }) => id === step.id) ?? step);
+      return await finish(success6(rendered.message, completed, [], notSetUp, { files: rendered.files }));
+    } catch (error62) {
+      return failure7(EXIT_CODES.config, message9(error62), [{ id: "render-eslint", status: "failed", detail: message9(error62) }], [], notSetUp);
+    }
+  }
   const remediation = state.guards?.sourceHash === void 0 ? "Review or restore the changed files." : "Review them or reapply with --force and the original architecture source.";
   return failure7(EXIT_CODES.userDecisionRequired, `Applied guard files have drifted: ${drift.files.map((item) => item.path).join(", ")}. ${remediation}`, [], [], notSetUp);
 }
@@ -39297,7 +39516,7 @@ async function runGuardsApply(options3) {
       steps.push(result4.step);
       if (result4.step.status === "failed") throw new Error(result4.step.detail);
     } },
-    { id: "render-eslint", run: () => renderEslintStep(options3, source.pack, setup.decisions["quality-caps"] === "accepted", runtime.fs, runtime.operations, steps, tracker.files) },
+    { id: "render-eslint", run: () => renderEslintStep(options3, source.pack, setup.decisions["quality-caps"] === "accepted", runtime.fs, runtime.operations.renderEslint, steps, tracker.files) },
     { id: "quality-caps", run: async () => {
       depthWarning = await qualityCapsStep(options3.root, setup.decisions["quality-caps"], runtime.operations.qualityCaps, steps, tracker.files);
     } },
@@ -39376,7 +39595,7 @@ async function hookStep(options3, plan, setup, runtime, steps, files) {
     if (activation2.code !== 0) throw new Error(activation2.stderr.trim() || "Husky activation failed.");
   }
   const result3 = await runtime.operations.installCommitHook(options3.root);
-  const hookPath = relative19(options3.root, result3.path);
+  const hookPath = relative20(options3.root, result3.path);
   const localHook = hookPath === ".git/hooks/pre-commit" || hookPath.startsWith(".git/hooks/");
   if (!localHook) files.push(hookPath);
   const installed = result3.changed ? `installed Shore Guard pre-commit hook (${result3.framework}) at ${hookPath}` : `pre-commit hook already installed (${result3.framework})`;
@@ -39384,7 +39603,7 @@ async function hookStep(options3, plan, setup, runtime, steps, files) {
   const localDetail = localHook ? "; hook lives in .git/hooks and is local to this clone" : "";
   const activation = await runtime.operations.verifyHookActivation(options3.root);
   if (!activation.active) throw new Error(`${activation.reason}. ${activation.remediation}`);
-  steps.push({ id: "hook", status: "done", detail: `${installed}${conflictDetail}${localDetail}; active ${activation.framework} hook at ${relative19(options3.root, activation.hookPath)}` });
+  steps.push({ id: "hook", status: "done", detail: `${installed}${conflictDetail}${localDetail}; active ${activation.framework} hook at ${relative20(options3.root, activation.hookPath)}` });
 }
 function guardsPlan(result3) {
   return result3.exitCode === EXIT_CODES.pass ? result3.data?.plan : void 0;
@@ -39447,26 +39666,6 @@ async function installRequiredDependencies(packages, inventory, processPort, roo
   const error62 = await runGuardInstalls(root, commands2, processPort);
   if (error62 !== void 0) return { id: "install", status: "failed", detail: error62 };
   return { id: "install", status: "done", detail: commands2.map((command) => [command.binary, ...command.args].join(" ")).join("; ") };
-}
-async function renderEslintStep(options3, pack, qualityCaps, fs28, operations, steps, files) {
-  const boundaries = { tsConfigFileName: options3.inventory.typescript.tsconfigPath ?? null, qualityCaps };
-  if (options3.inventory.eslint.legacyConfigPath !== void 0 && !options3.inventory.eslint.flat) {
-    await writeTextAtomic(await confinedPath(options3.root, ESLINT_PATH), renderEslintBoundarySource(pack, boundaries), fs28);
-    files.push(ESLINT_PATH);
-    steps.push({ id: "render-eslint", status: "done", detail: `rendered ${ESLINT_PATH} for Shore Guard` });
-    return;
-  }
-  const result3 = await operations.renderEslint(options3.root, pack, { boundaries });
-  if (!result3.ok) throw new Error(result3.fallbackReason);
-  const renderedPath = relative19(options3.root, result3.path);
-  files.push(renderedPath);
-  if (result3.mode === "greenfield") {
-    await writeTextAtomic(await confinedPath(options3.root, ESLINT_ENTRY_PATH), `${provenanceHeader(pack)}
-export { default } from './${renderedPath}';
-`, fs28);
-    files.push(ESLINT_ENTRY_PATH);
-  }
-  steps.push({ id: "render-eslint", status: "done", detail: `rendered ${renderedPath}` });
 }
 async function baselineEslintStep(options3, operations, steps, files) {
   const path2 = options3.inventory.eslint.suppressionsPath ?? DEFAULT_ESLINT_BASELINE;
@@ -39538,7 +39737,7 @@ async function ciStep(options3, plan, setup, fs28, steps, files) {
   }
   if (workflows.length === 0) {
     const path2 = SHORE_WORKFLOW_PATH;
-    await writeTextAtomic(join49(options3.root, path2), workflowSource(options3.inventory.packageManager), fs28);
+    await writeTextAtomic2(join49(options3.root, path2), workflowSource(options3.inventory.packageManager), fs28);
     files.push(path2);
     steps.push({ id: "ci", status: "done", detail: `created ${path2}` });
     return;
@@ -39582,8 +39781,8 @@ async function stateStep(options3, plan, choice, source, fs28, loaded, files, st
   const now2 = (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString();
   const priorState = withoutProgress(loaded.state);
   const sources = stateSources(source.sources);
-  const state = { ...priorState, updatedAt: now2, managedPaths, guards: { sourceHash: plan.sourceHash, sourceId: plan.sourceId, source: source.reference, choice, appliedAt: now2, files: [.../* @__PURE__ */ new Set([...priorState.guards?.files ?? [], ...files])], ...sources === void 0 ? {} : { sources } } };
-  await saveManagedState(options3.root, state, files, fs28);
+  const state = { ...priorState, updatedAt: now2, managedPaths, guards: { sourceHash: plan.sourceHash, sourceId: plan.sourceId, source: source.reference, choice, appliedAt: now2, renderVersion: options3.cliVersion ?? "dev", files: [.../* @__PURE__ */ new Set([...priorState.guards?.files ?? [], ...files])], ...sources === void 0 ? {} : { sources } } };
+  await saveManagedState(options3.root, await captureAppliedEslint(options3, state, fs28), files, fs28);
   const cleanup = await cleanupDiscoveryFiles(options3.root, source.reference);
   steps.push({ id: "state", status: "done", detail: `recorded ${String(managedGuardFiles(files).length)} managed files; ${cleanup}` });
 }
@@ -39618,7 +39817,8 @@ async function prepareProgress(options3, plan, choice, decisions, loaded, fs28) 
   if (progress.choice !== choice) return { applicable: false, planSuffix: "; discarded saved progress for a different choice" };
   if (progress.decisions?.["quality-caps"] !== decisions?.["quality-caps"]) return { applicable: false, planSuffix: "; restarting setup after the quality-caps decision changed" };
   if (progress.decisions?.["on-save"] !== decisions?.["on-save"]) return { applicable: false, planSuffix: "; restarting setup after the on-save decision changed" };
-  const missingStep = await earliestMissingStep(options3.root, progress, fs28);
+  const versionChanged = progress.renderVersion !== (options3.cliVersion ?? "dev") && progress.completed.includes("render-eslint");
+  const missingStep = versionChanged ? "render-eslint" : await earliestMissingStep(options3.root, progress, fs28);
   if (missingStep === void 0) return { progress, applicable: true, planSuffix: "" };
   const cutoff = STEP_IDS.indexOf(missingStep);
   const completed = progress.completed.filter((id) => isStepId(id) && STEP_IDS.indexOf(id) < cutoff);
@@ -39627,7 +39827,7 @@ async function prepareProgress(options3, plan, choice, decisions, loaded, fs28) 
   return {
     progress: { ...progress, completed, files, filesByStep },
     applicable: true,
-    planSuffix: `; ${missingStep} output was missing, resuming from that step`
+    planSuffix: versionChanged ? `; re-rendering for ${options3.cliVersion ?? "dev"}` : `; ${missingStep} output was missing, resuming from that step`
   };
 }
 async function earliestMissingStep(root, progress, fs28) {
@@ -39650,7 +39850,7 @@ function firstFileStep(completed) {
 }
 function progressTracker(options3, plan, choice, source, resolvedSources, decisions, loaded, saved, fs28) {
   const now2 = (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString();
-  const progress = saved === void 0 ? { sourceHash: plan.sourceHash, source, choice, decisions, startedAt: now2, updatedAt: now2, completed: [], files: [], filesByStep: {}, ...stateSources(resolvedSources) === void 0 ? {} : { sources: stateSources(resolvedSources) } } : { ...saved, decisions };
+  const progress = saved === void 0 ? { sourceHash: plan.sourceHash, source, choice, decisions, renderVersion: options3.cliVersion ?? "dev", startedAt: now2, updatedAt: now2, completed: [], files: [], filesByStep: {}, ...stateSources(resolvedSources) === void 0 ? {} : { sources: stateSources(resolvedSources) } } : { ...saved, decisions, renderVersion: options3.cliVersion ?? "dev" };
   const tracker = {
     files: [...progress.files],
     progress,
@@ -39708,14 +39908,14 @@ async function requiredRecord(path2, fs28) {
 }
 async function writeAtomic5(path2, value, fs28) {
   const temporary = `${path2}.shore-guard-tmp`;
-  await fs28.mkdir(dirname25(path2), { recursive: true });
+  await fs28.mkdir(dirname26(path2), { recursive: true });
   await fs28.writeFile(temporary, `${JSON.stringify(value, null, 2)}
 `);
   await fs28.rename(temporary, path2);
 }
-async function writeTextAtomic(path2, value, fs28) {
+async function writeTextAtomic2(path2, value, fs28) {
   const temporary = `${path2}.shore-guard-tmp`;
-  await fs28.mkdir(dirname25(path2), { recursive: true });
+  await fs28.mkdir(dirname26(path2), { recursive: true });
   await fs28.writeFile(temporary, value);
   await fs28.rename(temporary, path2);
 }
@@ -39845,7 +40045,7 @@ async function runGuardsTighten(options3) {
     return {
       command,
       outcome: "error",
-      exitCode: EXIT_CODES.config,
+      exitCode: error62 instanceof UnsupportedQualityCapsReaderError ? EXIT_CODES.userDecisionRequired : EXIT_CODES.config,
       message: error62 instanceof Error ? error62.message : String(error62)
     };
   }
@@ -40102,13 +40302,13 @@ init_define_SHORE_GUARD_BUILD();
 
 // src/commands/edit-snapshot-files.ts
 init_define_SHORE_GUARD_BUILD();
-import { createHash as createHash11 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 import { constants as constants4, lstatSync, realpathSync as realpathSync2 } from "node:fs";
 import { lstat as lstat10, open as open3, realpath as realpath9 } from "node:fs/promises";
-import { basename as basename6, dirname as dirname26, isAbsolute as isAbsolute11, join as join50, relative as relative20, sep as sep15 } from "node:path";
+import { basename as basename6, dirname as dirname27, isAbsolute as isAbsolute11, join as join50, relative as relative21, sep as sep15 } from "node:path";
 var SNAPSHOT_DIRECTORY = ".shore/cache/edit-snapshot";
 function sha256(contents) {
-  return createHash11("sha256").update(contents).digest("hex");
+  return createHash14("sha256").update(contents).digest("hex");
 }
 function isMissing9(error62) {
   return error62 instanceof Error && "code" in error62 && error62.code === "ENOENT";
@@ -40123,7 +40323,7 @@ function relativeFile(path2) {
   return !isAbsolute11(path2) && !path2.includes("\0") && !/[\\\ufffd]/u.test(path2) && path2.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 function confined2(root, path2) {
-  const name = relative20(root, path2);
+  const name = relative21(root, path2);
   return name === "" || !isAbsolute11(name) && name !== ".." && !name.startsWith(`..${sep15}`);
 }
 async function snapshotRoot(cwd) {
@@ -40133,7 +40333,7 @@ async function snapshotRoot(cwd) {
       if (!isMissing9(error62)) throw error62;
     });
     if (marker !== void 0) return marker.isFile() || marker.isDirectory() ? directory : void 0;
-    const parent = dirname26(directory);
+    const parent = dirname27(directory);
     if (parent === directory) return void 0;
     directory = parent;
   }
@@ -40168,7 +40368,7 @@ async function verifyMissing(root, path2) {
     if (!missingInput(error62)) throw error62;
   });
   if (entry2 !== void 0 || path2 === root) throw new Error("Snapshot could not resolve an existing path");
-  const parent = dirname26(path2);
+  const parent = dirname27(path2);
   const realParent = await realpath9(parent).catch((error62) => {
     if (!missingInput(error62)) throw error62;
   });
@@ -40180,17 +40380,17 @@ async function fingerprint2(root, name, parents, previous) {
   if (!relativeFile(name)) throw new Error("Invalid snapshot path");
   const path2 = join50(root, name);
   try {
-    const parent = dirname26(path2);
+    const parent = dirname27(path2);
     const realParent = parents.get(parent) ?? realpathSync2.native(parent);
     parents.set(parent, realParent);
     if (!confined2(root, realParent)) throw new Error("Snapshot input points outside the worktree");
     const entry2 = lstatSync(path2, { bigint: true });
     const candidate = join50(realParent, basename6(name));
-    if (snapshotStorage(relative20(root, candidate))) throw new Error("Snapshot input points into session storage");
+    if (snapshotStorage(relative21(root, candidate))) throw new Error("Snapshot input points into session storage");
     if (entry2.isFile() && candidate === path2 && previous?.stat === statKey(entry2)) return previous;
     const target = realpathSync2.native(path2);
     if (!confined2(root, target)) throw new Error("Snapshot input points outside the worktree");
-    const realName = relative20(root, target);
+    const realName = relative21(root, target);
     if (snapshotStorage(realName)) throw new Error("Snapshot input points into session storage");
     const before = entry2.isSymbolicLink() || target !== candidate ? lstatSync(target, { bigint: true }) : entry2;
     if (!before.isFile()) throw new Error("Snapshot input is not a regular file");
@@ -40239,7 +40439,7 @@ import { randomUUID as randomUUID10 } from "node:crypto";
 import { setTimeout as delay2 } from "node:timers/promises";
 import { constants as constants5 } from "node:fs";
 import { lstat as lstat11, mkdir as mkdir17, mkdtemp as mkdtemp7, open as open4, readdir as readdir9, realpath as realpath10, rename as rename12, rm as rm11, rmdir as rmdir2, unlink as unlink9, writeFile as writeFile24 } from "node:fs/promises";
-import { dirname as dirname27, join as join51 } from "node:path";
+import { dirname as dirname28, join as join51 } from "node:path";
 var AGE_LIMIT_MS = 7 * 24 * 60 * 60 * 1e3;
 var DIGEST = /^[a-f0-9]{64}$/u;
 function stateName({ caller, sessionId }) {
@@ -40328,7 +40528,7 @@ async function storeSnapshot(identity2, state, writer) {
   const name = stateName(identity2);
   writer.checkBudget();
   const path2 = join51(root, name);
-  const temporary = join51(dirname27(path2), `.${randomUUID10()}.tmp`);
+  const temporary = join51(dirname28(path2), `.${randomUUID10()}.tmp`);
   const source = { version: 2, ...identity2, ...state, at: new Date(writer.now()).toISOString(), paths: [...state.paths].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0) };
   writer.checkBudget();
   const file2 = await open4(temporary, "wx", 384);
@@ -41077,7 +41277,7 @@ function artifactRoot2() {
   const executable = process.argv[1];
   if (executable === void 0) return void 0;
   try {
-    return dirname28(dirname28(realpathSync3(executable)));
+    return dirname29(dirname29(realpathSync3(executable)));
   } catch {
     return void 0;
   }
