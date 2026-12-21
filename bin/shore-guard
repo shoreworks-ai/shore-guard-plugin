@@ -53,7 +53,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 var define_SHORE_GUARD_BUILD_default;
 var init_define_SHORE_GUARD_BUILD = __esm({
   "<define:__SHORE_GUARD_BUILD__>"() {
-    define_SHORE_GUARD_BUILD_default = { sha: "719bc71b1049f5beb740d53b886e5f5c2e53d476", version: "0.14.1" };
+    define_SHORE_GUARD_BUILD_default = { sha: "1e6081b170f2f4515e603456daddcaac92dab8e0", version: "0.14.2" };
   }
 });
 
@@ -28184,7 +28184,7 @@ var AGENT_INSTRUCTIONS_FILE = "AGENTS.md";
 var AGENT_INSTRUCTIONS_BEGIN = "<!-- BEGIN SHORE GUARD -->";
 var AGENT_INSTRUCTIONS_END = "<!-- END SHORE GUARD -->";
 function isAgentInstructionsFile(path2) {
-  return path2.toLowerCase() === AGENT_INSTRUCTIONS_FILE.toLowerCase();
+  return ["agents.md", "claude.md"].includes(path2.toLowerCase());
 }
 function agentInstructionsBlock(text3) {
   const markers = text3.match(/^<!-- (?:BEGIN|END) SHORE GUARD -->\r?$/gmu);
@@ -38249,12 +38249,14 @@ import { lstat as lstat9, readdir as readdir6, readFile as readFile35, rename as
 import { randomUUID as randomUUID8 } from "node:crypto";
 import { join as join42 } from "node:path";
 function selectInstructionsFile(entries, tracked) {
-  const candidates2 = entries.filter(isAgentInstructionsFile).sort();
+  const agents = entries.filter((name) => name.toLowerCase() === AGENT_INSTRUCTIONS_FILE.toLowerCase());
+  const candidates2 = (agents.length > 0 ? agents : entries.filter(isAgentInstructionsFile)).sort();
   if (candidates2.includes(AGENT_INSTRUCTIONS_FILE)) return AGENT_INSTRUCTIONS_FILE;
   return candidates2.find((name) => tracked.includes(name)) ?? candidates2[0] ?? AGENT_INSTRUCTIONS_FILE;
 }
-async function findInstructionsFile(root) {
+async function findInstructionsFile(root, preferred) {
   const candidates2 = (await readdir6(root)).filter(isAgentInstructionsFile);
+  if (preferred !== void 0 && candidates2.includes(preferred)) return { name: preferred, exists: true };
   const git = candidates2.length > 1 && !candidates2.includes(AGENT_INSTRUCTIONS_FILE) ? await runGit(root, ["ls-files", "-z", "--", ...candidates2]) : void 0;
   const name = selectInstructionsFile(candidates2, git?.stdout.split("\0") ?? []);
   return { name, exists: candidates2.includes(name) };
@@ -38966,7 +38968,11 @@ async function reapplyOnSave(options3, result3) {
     await saveManagedState(options3.root, {
       ...loaded.state,
       managedPaths: managedGuardFiles([.../* @__PURE__ */ new Set([...loaded.state.managedPaths, ...instructions === void 0 ? [] : [instructions]])]),
-      ...loaded.state.guards === void 0 ? {} : { guards: { ...loaded.state.guards, files: [.../* @__PURE__ */ new Set([...loaded.state.guards.files, ...files])] } }
+      ...loaded.state.guards === void 0 ? {} : { guards: {
+        ...loaded.state.guards,
+        ...instructions === void 0 ? {} : { renderVersion: options3.cliVersion ?? "dev" },
+        files: [.../* @__PURE__ */ new Set([...loaded.state.guards.files, ...files])]
+      } }
     }, files, options3.fs);
     const notSetUp = result3.data.notSetUp.filter(({ id }) => id !== "on-save");
     if (decision2 === "declined") notSetUp.push({ id: "on-save", reason: "declined by the user" });
@@ -38992,7 +38998,7 @@ ${install.detail}`, data: {
 async function refreshInstructions(options3, recorded, onSave, oldPath, steps) {
   const decision2 = recorded?.["agent-instructions"];
   if (decision2 === "declined" || decision2 === void 0 && oldPath === void 0) return void 0;
-  const target = await findInstructionsFile(options3.root);
+  const target = await findInstructionsFile(options3.root, oldPath);
   if (oldPath !== void 0 && oldPath !== target.name) {
     throw new Error(`Previously managed agent instructions were in ${oldPath}. Restore that filename before updating the Shore Guard block.`);
   }
@@ -39049,10 +39055,16 @@ async function refreshAppliedCapsReader(options3, state, guards) {
   if (refreshed === contents.toString("utf8")) return { message: "Architecture guards already applied.", files: [], steps: [] };
   const version2 = options3.cliVersion ?? "dev";
   const detail = `refreshed quality-caps reader for ${version2}; architecture source unavailable`;
+  const skipped2 = {
+    id: "plan",
+    status: "skipped",
+    detail: `Skipped architecture rules in ${ESLINT_PATH}: original architecture source unavailable or changed; preserved existing rules.`
+  };
   if (options3.dryRun === true) return {
     message: `Would refresh quality-caps reader for ${version2}; architecture source unavailable.`,
     files: [],
     steps: [
+      skipped2,
       { id: "render-eslint", status: "skipped", detail: `dry-run: ${detail}` },
       { id: "state", status: "skipped", detail: `dry-run: record render version ${version2} and refreshed hashes` }
     ]
@@ -39063,7 +39075,8 @@ async function refreshAppliedCapsReader(options3, state, guards) {
     fingerprint: { ...state.fingerprint, files: state.fingerprint.files.map((file2) => file2 === recorded ? { ...file2, projection: "content" } : file2) },
     guards: { ...guards, renderVersion: version2 }
   }, fs28);
-  return { message: detail, files: [ESLINT_PATH], steps: [
+  return { message: `${detail}. ${skipped2.detail}`, files: [ESLINT_PATH], steps: [
+    skipped2,
     { id: "render-eslint", status: "done", detail },
     { id: "state", status: "done", detail: "recorded render version and refreshed managed file hashes" }
   ] };
@@ -39210,6 +39223,46 @@ function requireTracked(tracked, paths) {
 }
 async function read2(root, fs28, path2) {
   return (await fs28.readFile(join48(root, path2))).toString("utf8");
+}
+
+// src/commands/guards-refresh-instructions.ts
+init_define_SHORE_GUARD_BUILD();
+function instructionsNeedRefresh(options3, state) {
+  return state.guards !== void 0 && state.guards.renderVersion !== (options3.cliVersion ?? "dev") && state.guards.files.some(isAgentInstructionsFile);
+}
+async function refreshAppliedInstructions(options3, state) {
+  if (!instructionsNeedRefresh(options3, state)) return { state, files: [], steps: [] };
+  const guards = state.guards;
+  if (guards === void 0) return { state, files: [], steps: [] };
+  const oldPath = guards.files.find(isAgentInstructionsFile);
+  const target = await findInstructionsFile(options3.root, oldPath);
+  if (target.name !== oldPath) throw new Error(`Previously managed agent instructions were in ${String(oldPath)}. Restore that filename before updating the Shore Guard block.`);
+  const version2 = options3.cliVersion ?? "dev";
+  const detail = `refreshed Shore Guard guidance in ${instructionsFileMessage(target.name)} for ${version2}`;
+  if (options3.dryRun === true) return { state, files: [], steps: [
+    { id: "instructions", status: "skipped", detail: `dry-run: would ${detail}` },
+    { id: "state", status: "skipped", detail: "dry-run: record guidance render version and fingerprint" }
+  ] };
+  const config2 = await loadGuardConfig(options3.root, options3.fs);
+  if (config2.status !== "ok") throw new Error("Cannot load .shore/guard.json to preserve the recorded agent guidance decisions.");
+  await writeInstructions(
+    options3.root,
+    target,
+    options3.inventory.packageManager,
+    true,
+    effectiveOnSave(options3, config2.config.setupDecisions) === "accepted"
+  );
+  await saveManagedState(options3.root, {
+    ...state,
+    updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(),
+    guards: { ...guards, renderVersion: version2 }
+  }, [target.name], options3.fs);
+  const loaded = await loadState(options3.root, options3.fs);
+  if (loaded.status !== "ok") throw new Error("Shore state could not be loaded after refreshing agent guidance.");
+  return { state: loaded.state, files: [target.name], steps: [
+    { id: "instructions", status: "done", detail },
+    { id: "state", status: "done", detail: "recorded guidance render version and fingerprint" }
+  ] };
 }
 
 // src/commands/guards-render-eslint.ts
@@ -39384,11 +39437,12 @@ async function reviseInstructions(options3, state, guards, decision2) {
   const oldPath = guards.files.find(isAgentInstructionsFile);
   const steps = [];
   try {
-    const target = await findInstructionsFile(options3.root);
+    const target = await findInstructionsFile(options3.root, oldPath);
     const include = decision2 === "accepted";
     const detail = `Shore Guard guidance in ${instructionsFileMessage(target.name)}`;
     if (options3.dryRun === true) return success6(`Would ${include ? "add" : "remove"} ${detail}`, steps, []);
-    const before = await checkManagedDrift(options3.root, state, fs28);
+    const checkedState = await appliedEslintNeedsRefresh(options3) ? renderUpgradeDriftState(state) : state;
+    const before = await checkManagedDrift(options3.root, checkedState, fs28);
     if (before.status !== "ok") throw new Error(`${before.path}: ${before.reason}`);
     const { drift } = before;
     const unrelated = drift.status === "drifted" ? drift.files.filter(({ path: path2 }) => path2 !== oldPath) : [];
@@ -39406,10 +39460,10 @@ async function reviseInstructions(options3, state, guards, decision2) {
     const changed = await recordInstructionsDecision(configPath, decision2, fs28);
     try {
       await saveManagedState(options3.root, {
-        ...state,
+        ...checkedState,
         managedPaths,
         updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(),
-        guards: { ...guards, files: [...guards.files.filter((path2) => path2 !== oldPath), ...instructions] }
+        guards: { ...guards, renderVersion: options3.cliVersion ?? "dev", files: [...guards.files.filter((path2) => path2 !== oldPath), ...instructions] }
       }, [".shore/guard.json", ...instructions], fs28);
     } catch (error62) {
       if (changed) await writeTextAtomic2(configPath, previous, fs28);
@@ -39443,27 +39497,32 @@ async function alreadyAppliedResult(options3, state, updateOnSave = true, rebuil
   const finish = (result3) => updateOnSave ? reapplyOnSave(options3, result3) : Promise.resolve(result3);
   const files = managedGuardFiles([...state.guards?.files ?? [], ...state.managedPaths.filter((path2) => path2 === ".gitignore")]);
   const notSetUp = await recordedNotSetUp(options3);
-  const current = await checkManagedDrift(options3.root, state, options3.fs ?? nodeFileSystem, files);
+  const refreshInstructions2 = instructionsNeedRefresh(options3, state);
+  const checkedFiles = refreshInstructions2 ? files.filter((path2) => !isAgentInstructionsFile(path2)) : files;
+  const current = await checkManagedDrift(options3.root, state, options3.fs ?? nodeFileSystem, checkedFiles);
   if (current.status !== "ok") return failure7(EXIT_CODES.config, `${current.path}: ${current.reason}`, [], []);
   const { drift } = current;
   if (drift.status === "clean") {
-    const guards = state.guards;
     const steps = reapplySteps(rebuilt);
     try {
-      if (guards === void 0 || !await appliedEslintNeedsRefresh(options3)) return await finish(success6("Architecture guards already applied.", steps, [], notSetUp));
-      const upgrade = await checkManagedDrift(options3.root, renderUpgradeDriftState(state), options3.fs ?? nodeFileSystem, files);
+      const refreshEslint = state.guards !== void 0 && await appliedEslintNeedsRefresh(options3);
+      const upgrade = await checkManagedDrift(options3.root, refreshEslint ? renderUpgradeDriftState(state) : state, options3.fs ?? nodeFileSystem, checkedFiles);
       if (upgrade.status !== "ok") throw new Error(`${upgrade.path}: ${upgrade.reason}`);
       if (upgrade.drift.status === "drifted") return failure7(EXIT_CODES.userDecisionRequired, `Applied guard files have drifted: ${upgrade.drift.files.map(({ path: path2 }) => path2).join(", ")}. Review or restore the changed files.`, [], [], notSetUp);
-      const source = await resolveRecordedSource(options3, recordedSource(guards));
-      const rendered = "error" in source ? await refreshAppliedCapsReader(options3, state, guards) : source.sourceHash === guards.sourceHash ? await refreshAppliedEslint(options3, state, guards, source.pack) : void 0;
-      if (rendered === void 0) return failure7(EXIT_CODES.userDecisionRequired, "Cannot re-render the managed files because the original architecture source is unavailable or changed. Run guards apply --force with the original --blueprint <id>, --source <path>, or --manifest <path>.", [], [], notSetUp);
-      const completed = steps.map((step) => step.id === "state" && rebuilt ? step : rendered.steps.find(({ id }) => id === step.id) ?? step);
-      return await finish(success6(rendered.message, completed, [], notSetUp, { files: rendered.files }));
+      const instructions = await refreshAppliedInstructions(options3, refreshEslint ? renderUpgradeDriftState(state) : state);
+      const guards = instructions.state.guards;
+      const source = !refreshEslint || guards === void 0 ? void 0 : await resolveRecordedSource(options3, recordedSource(guards));
+      const rendered = source === void 0 || guards === void 0 ? void 0 : "error" in source || source.sourceHash !== guards.sourceHash ? await refreshAppliedCapsReader(options3, instructions.state, guards) : await refreshAppliedEslint(options3, instructions.state, guards, source.pack);
+      const skipped2 = refreshEslint && rendered === void 0 ? [{ id: "render-eslint", status: "skipped", detail: `Skipped ${ESLINT_PATH}: original architecture source unavailable or changed; the installed reader could not be refreshed safely.` }] : [];
+      const updated = new Map([...instructions.steps, ...rendered?.steps ?? skipped2].map((step) => [step.id, step]));
+      const completed = steps.map((step) => step.id === "state" && rebuilt ? step : updated.get(step.id) ?? step);
+      const summary4 = [rendered?.message ?? (instructions.steps.length > 0 ? "Shore Guard guidance refreshed." : "Architecture guards already applied."), ...skipped2.map(({ detail }) => detail)];
+      return await finish(success6(summary4.join("\n"), completed, [], notSetUp, { files: [...instructions.files, ...rendered?.files ?? []] }));
     } catch (error62) {
       return failure7(EXIT_CODES.config, message9(error62), [{ id: "render-eslint", status: "failed", detail: message9(error62) }], [], notSetUp);
     }
   }
-  const remediation = state.guards?.sourceHash === void 0 ? "Review or restore the changed files." : "Review them or reapply with --force and the original architecture source.";
+  const remediation = drift.files.some(({ path: path2 }) => isAgentInstructionsFile(path2)) ? "Restore the changed files, or replace the Shore Guard instruction block with shore-guard guards apply --accept agent-instructions (no original architecture source required)." : "Review or restore the changed files.";
   return failure7(EXIT_CODES.userDecisionRequired, `Applied guard files have drifted: ${drift.files.map((item) => item.path).join(", ")}. ${remediation}`, [], [], notSetUp);
 }
 async function runGuardsApply(options3) {
@@ -39708,7 +39767,7 @@ async function instructionsStep(options3, decisions, fs28, steps, files) {
     await writeInstructions(options3.root, target, options3.inventory.packageManager, true, decisions["on-save"] === "accepted");
     files.push(target.name);
   }
-  if (decision2 !== void 0) await recordInstructionsDecision(join49(options3.root, ".shore/guard.json"), decision2, fs28);
+  if (decision2 !== void 0 && await recordInstructionsDecision(join49(options3.root, ".shore/guard.json"), decision2, fs28)) files.push(".shore/guard.json");
   steps.push(target === void 0 ? { id: "instructions", status: "skipped", detail: "declined by the user" } : { id: "instructions", status: "done", detail: `Wrote Shore Guard guidance to ${instructionsFileMessage(target.name)}` });
 }
 async function recordInstructionsDecision(configPath, decision2, fs28) {
@@ -39860,7 +39919,7 @@ function progressTracker(options3, plan, choice, source, resolvedSources, decisi
       const filesByStep = { ...tracker.progress.filesByStep ?? {}, [id]: [...new Set(stepFiles)] };
       const next = { ...tracker.progress, updatedAt, completed: [.../* @__PURE__ */ new Set([...tracker.progress.completed, id])], files: [...new Set(tracker.files)], filesByStep };
       tracker.progress = withoutFailure(next);
-      await persistProgress(options3.root, tracker, fs28);
+      await persistProgress(options3.root, tracker, fs28, stepFiles);
     },
     fail: async (id, detail) => {
       tracker.progress = { ...tracker.progress, updatedAt: (options3.now ?? (() => /* @__PURE__ */ new Date()))().toISOString(), failed: { step: id, detail } };
@@ -39869,11 +39928,20 @@ function progressTracker(options3, plan, choice, source, resolvedSources, decisi
   };
   return tracker;
 }
-async function persistProgress(root, tracker, fs28) {
+async function persistProgress(root, tracker, fs28, changedPaths = []) {
   if (tracker.state.status !== "ok") return;
-  const state = { ...tracker.state.state, updatedAt: tracker.progress.updatedAt, guardsProgress: tracker.progress };
-  const saved = await saveState(root, state, fs28);
-  if (saved.status === "ok") tracker.state = { status: "ok", state };
+  const state = {
+    ...tracker.state.state,
+    updatedAt: tracker.progress.updatedAt,
+    guardsProgress: tracker.progress,
+    managedPaths: [...new Set(managedGuardFiles([...tracker.state.state.managedPaths, ...changedPaths]))]
+  };
+  if (changedPaths.length > 0) await saveManagedState(root, state, changedPaths, fs28);
+  else {
+    const saved = await saveState(root, state, fs28);
+    if (saved.status === "error") throw new Error(saved.reason);
+  }
+  tracker.state = await loadState(root, fs28);
 }
 function withoutFailure(progress) {
   const result3 = { ...progress };
