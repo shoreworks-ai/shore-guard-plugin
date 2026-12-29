@@ -1,6 +1,6 @@
 {
   "name": "shore-guard",
-  "version": "0.14.3",
+  "version": "0.15.0",
   "description": "CLI-only Shore Guard workflows for coding agents",
   "type": "module",
   "bin": {
